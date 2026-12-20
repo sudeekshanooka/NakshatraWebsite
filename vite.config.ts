@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { pageDescriptions } from './src/pageDescriptions'
+import { pageTitles } from './src/pageTitles'
+import { competitionDateLabel, competitionTitle, competitionVenue } from './src/competitionDetails'
 
 function descriptionTag(description: string) {
   const content = description.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
@@ -22,13 +24,44 @@ function pageDescriptionHtml(): Plugin {
         if (index?.type !== 'asset' || typeof index.source !== 'string' || !index.source.includes(homeTag)) {
           this.error('Could not find the homepage description in the built HTML')
         }
+        const origin = 'https://www.nakshatrauw.com'
         const html = index.source
-        for (const [path, description] of Object.entries(pageDescriptions)) {
+        const withCanonical = (page: string, path: string) =>
+          page.replace('</head>', () => '  <link rel="canonical" href="' + origin + path + '" />\n  </head>')
+        const homeContent = [
+          '<main class="container text-center py-5">',
+          '  <h1>' + competitionTitle + '</h1>',
+          '  <p><time datetime="2027-02-27">' + competitionDateLabel + '</time><br />' + competitionVenue + '</p>',
+          '</main>',
+        ].join('\n')
+        const appRoot = '<div id="root"></div>'
+        if (!html.includes(appRoot)) this.error('Could not find the React root in the built HTML')
+        index.source = withCanonical(html, '/').replace(appRoot, () => '<div id="root">' + homeContent + '</div>')
+        const paths = Object.keys(pageDescriptions) as (keyof typeof pageDescriptions)[]
+        this.emitFile({
+          type: 'asset',
+          fileName: 'sitemap.xml',
+          source: [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+            ...paths.map(path => '  <url><loc>' + origin + path + '</loc></url>'),
+            '</urlset>',
+            '',
+          ].join('\n'),
+        })
+        this.emitFile({
+          type: 'asset',
+          fileName: 'robots.txt',
+          source: 'User-agent: *\nAllow: /\nSitemap: ' + origin + '/sitemap.xml\n',
+        })
+        for (const path of paths) {
           if (path === '/') continue
           this.emitFile({
             type: 'asset',
             fileName: `${path.slice(1)}.html`,
-            source: html.replace(homeTag, () => descriptionTag(description)),
+            source: withCanonical(html, path)
+              .replace(homeTag, () => descriptionTag(pageDescriptions[path]))
+              .replace(/<title>[^<]*<\/title>/, () => '<title>' + pageTitles[path] + '</title>'),
           })
         }
       },
